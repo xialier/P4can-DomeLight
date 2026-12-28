@@ -756,8 +756,8 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 </div>
 </div>
 <div aria-live="polite" class="setupSub tuUiHidden" id="setupError" role="status"></div>
-<div class="setupActions"><button class="setupPrimary" disabled="" id="saveProfileBtn">保存配置并重启</button><button class="setupSecondary tuUiHidden" id="retryProfileStatusBtn">重新检查状态</button><button class="setupSecondary tuUiHidden" id="setupFactoryResetBtn">恢复出厂设置</button><button class="setupSecondary" id="cancelProfileChangeBtn" style="display:none">取消更改车型</button></div>
-<div class="setupFine">如需更改车型，请在此处操作。</div>
+<div class="setupActions"><button class="setupPrimary" disabled="" id="saveProfileBtn">保存配置并重启</button><button class="setupSecondary" id="skipProfileSetupBtn">跳过，先看界面</button><button class="setupSecondary tuUiHidden" id="retryProfileStatusBtn">重新检查状态</button><button class="setupSecondary tuUiHidden" id="setupFactoryResetBtn">恢复出厂设置</button><button class="setupSecondary" id="cancelProfileChangeBtn" style="display:none">取消更改车型</button></div>
+<div class="setupFine">可跳过先看界面；连接后在「设置 → 车辆配置 → 更改」里再选车型。跳过不启用车辆功能。</div>
 </div>
 </section>
 <div aria-modal="true" class="warningModal" id="migrationNoticeModal" role="dialog"><div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">重要刷写固件</div><div class="warningLead">P4-CAN 已升级至新的 Universal 固件架构。</div><div class="warningText"><strong>为避免沿用不兼容的设置，旧版固件设置和已保存的配置已清除。</strong><br/><br/>请先选择准确的车型，再继续操作。<br/><br/>选择车辆配置并重启设备 前，CAN 发送和注入功能将保持关闭。</div><div class="warningBtns" style="grid-template-columns:1fr"><button class="warningBtn danger" id="migrationContinueBtn">继续</button></div></div></div><div aria-modal="true" class="warningModal" id="profileConfirmModal" role="dialog"><div class="warningCard"><div class="warningIcon">✓</div><div class="warningTitle" style="color:var(--ink)">确认车辆配置</div><div class="warningLead">重启前请核对车型和 CAN 拓扑。</div><div class="warningText" id="profileConfirmSummary" style="white-space:pre-line"></div><div class="warningBtns"><button class="warningBtn" id="cancelProfileSave">返回</button><button class="warningBtn danger" id="confirmProfileSave">确认并重启</button></div></div></div><div class="rebootScreen" id="profileRebootScreen"><div><div class="rebootMark"></div><div class="rebootTitle" id="profileRebootTitle">正在重启设备</div><div class="rebootSub" id="profileRebootSub">正在初始化 CAN 前应用车辆配置…</div></div></div>
@@ -2819,6 +2819,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   const TOPOLOGY_KEY_TO_ID={BODY_CHASSIS:2,PARTY_CHASSIS:3};
   let profileStatus=null,featureStatus=null,pendingProfile=0,pendingTopology=0,pendingTurn=0,profileChange=false;
   let profileStatusReady=false,profileReadBusy=false,profileSaveBusy=false,profileSaveUncertain=false,profileRebootPending=false,profileRetryTimer=0;
+  let setupSkipped=false,profileOffline=false,layoutBrowseEntered=false;
   const choices=[...document.querySelectorAll('.vehicleChoice')],topologyChoices=[...document.querySelectorAll('.topologyChoice')],turnChoices=[...document.querySelectorAll('.turnChoice')];
   function openModal(id){q(id)?.classList.add('show')} function closeModal(id){q(id)?.classList.remove('show')}
   function turnText(t){return Number(t)===2?'无拨杆 · 0x3C2':Number(t)===1?'拨杆 · 0x249':'N/A';}
@@ -2863,6 +2864,18 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     q('setupModeLabel').textContent=change?'PROFILE CHANGE':'PROFILE SETUP MODE';q('cancelProfileChangeBtn').style.display=change?'block':'none';
     document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS 存储不可用，无法保存车辆配置。请使用“恢复出厂设置”进行恢复；此操作会清除所有设置和 BLE 配对信息。':profileSaveUncertain?'无法确认保存结果。请重新连接 P4-CAN Wi-Fi，并先点击“检查状态”再重试。控制器可能已经在重启。':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
   }
+  function enterLayoutBrowse(offline){
+    // Skip/offline browse: show the layout (four-column UI) without a
+    // vehicle profile. Firmware CAN stays paused in setup mode; this
+    // only unlocks viewing. Profile can be chosen later via Settings.
+    setupSkipped=true;profileOffline=!!offline;
+    document.body.classList.remove('setup-active');
+    closeModal('migrationNoticeModal');
+    if(!profileStatus?.profile){q('activeProfileModel').textContent=offline?'未连接 · 车型未选择':'车型未选择';q('activeProfileBadge').textContent='--'}
+    universalBootReady=true;otaUiPhase='idle';
+    if(!layoutBrowseEntered){layoutBrowseEntered=true;try{forceHomeTop()}catch(e){}}
+    try{forcePoll()}catch(e){}
+  }
   function applyProfile(s){
     profileStatus=s;window.__p4ProfileId=Number(s.profile);window.__p4TopologyId=Number(s.topology);window.__p4PedalMapSupported=!!s.pedalMapSupported;window.__p4AdvancedEapSupported=!!s.advancedEapSupported;window.__p4TurnSignalSupported=Number(s.turn)!==0;window.__p4ApLaneChangeSupported=Number(s.turn)===1;window.__p4PreheatSupported=!!s.preheatSupported;window.__p4NagSupported=!!s.nagSupported;window.__p4NagTorqueSupported=!!s.nagTorqueSupported;window.__p4NagTsl9Supported=!!s.nagTsl9Supported;window.__p4CanBName=s.canB||'';renderR79Hw3(r79Hw3Saved);const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
     q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;renderPhysicalCanLabels(s.profile);
@@ -2905,7 +2918,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   q('retryProfileStatusBtn').onclick=()=>boot();
   choices.forEach(b=>b.onclick=()=>{pendingProfile=KEY_TO_ID[b.dataset.vehicle];pendingTopology=pendingProfile===1?1:2;pendingTurn=pendingProfile===4?0:1;setupUpdate()});
   topologyChoices.forEach(b=>b.onclick=()=>{pendingTopology=TOPOLOGY_KEY_TO_ID[b.dataset.topology]||0;if(pendingTopology===2)pendingTurn=pendingProfile===4?0:1;else pendingTurn=0;setupUpdate()});
-  turnChoices.forEach(b=>b.onclick=()=>{pendingTurn=b.dataset.turn==='STALKLESS'?2:1;setupUpdate()});q('saveProfileBtn').onclick=saveProfile;q('cancelProfileChangeBtn').onclick=()=>{document.body.classList.remove('setup-active');pendingProfile=0;pendingTopology=0;pendingTurn=0};q('changeProfileBtn').onclick=()=>enterSetup(true);
+  turnChoices.forEach(b=>b.onclick=()=>{pendingTurn=b.dataset.turn==='STALKLESS'?2:1;setupUpdate()});q('saveProfileBtn').onclick=saveProfile;q('cancelProfileChangeBtn').onclick=()=>{document.body.classList.remove('setup-active');pendingProfile=0;pendingTopology=0;pendingTurn=0};q('skipProfileSetupBtn').onclick=()=>{enterLayoutBrowse(!profileStatusReady);if(!profileStatusReady)profileRetryTimer=setTimeout(()=>boot(),5000)};q('changeProfileBtn').onclick=()=>enterSetup(true);
 
   function applyFeatures(f){
     featureStatus=f;s3xyEnabled=!!f.s3xy;if(r79ApSaved)renderR79ApControl(r79ApSaved);
@@ -2947,29 +2960,33 @@ q('s3xyFeatureToggle').checked=s3xyEnabled;q('s3xyFeatureDesc').textContent="给
 
   async function boot(){
     if(profileReadBusy||profileSaveBusy||profileRebootPending)return;
+    // Background retry must not kick the user out of a manually opened
+    // profile-change screen; defer until they skip/cancel/save.
+    if(document.body.classList.contains('setup-active')&&profileChange){profileRetryTimer=setTimeout(()=>boot(),5000);return}
     clearTimeout(profileRetryTimer);profileReadBusy=true;profileStatusReady=false;
     q('retryProfileStatusBtn').disabled=true;q('setupTitle').textContent='正在检查车辆配置。';setupUpdate();
     let s;
     try{
-      s=await profileRequest('/api/profile/status');
+      s=await Promise.race([profileRequest('/api/profile/status'),new Promise((_,rej)=>setTimeout(()=>rej(new Error('profile status timeout')),3500))]);
       if(typeof s.setupMode!=='boolean')throw new Error('车辆配置状态无效');
     }catch(e){
-      universalBootReady=false;document.body.classList.add('setup-active');
-      q('setupTitle').textContent='车辆配置状态不可用。';
-      q('setupSub').textContent='请重新连接 P4-CAN Wi-Fi。仪表盘会自动重试。';
-      setupMessage('无法读取车辆配置状态。这并不能确认 NVS 存储发生故障。请再次检查状态。',true);
-      profileRetryTimer=setTimeout(()=>boot(),1500);
+      // Not connected (shell without BLE / Wi-Fi down): enter the
+      // layout for browsing instead of locking on profile setup,
+      // and keep retrying in the background without re-locking.
+      enterLayoutBrowse(true);
+      profileRetryTimer=setTimeout(()=>boot(),5000);
       return;
     }finally{profileReadBusy=false;q('retryProfileStatusBtn').disabled=false}
     profileStatus=s;profileStatusReady=true;profileSaveUncertain=false;
     if(s.setupMode||s.nvsError){
+      if(setupSkipped){enterLayoutBrowse(false);return}
       universalBootReady=false;enterSetup(false,true);
       if(s.migrationNotice)openModal('migrationNoticeModal');return;
     }
-    setupMessage();applyProfile(s);document.body.classList.remove('setup-active');
+    setupMessage();profileOffline=false;applyProfile(s);document.body.classList.remove('setup-active');
     await refreshFeatures();
     universalBootReady=true;otaUiPhase='idle';if(location.hash==='#language'){showPage('settings');openPanel('panelLanguage');}if(s.nagSupported){try{await loadNag()}catch(e){}}
-    forceHomeTop();forcePoll();
+    if(!layoutBrowseEntered){layoutBrowseEntered=true;forceHomeTop()}forcePoll();
     if(otaJustUpdated)history.replaceState(null,'',location.pathname);
   }
   boot();
